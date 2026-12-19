@@ -22,7 +22,7 @@ set(SOURCES
 )
 
 add_library(ocudu_du_manager STATIC ${SOURCES})
-target_link_libraries(ocudu_du_manager
+target_link_libraries(ocudu_du_manager mec_cast_trace
         du_ue
         du_resource_manager
         du_manager_converters

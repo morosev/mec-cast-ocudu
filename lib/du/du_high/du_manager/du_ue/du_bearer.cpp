@@ -7,6 +7,7 @@
 #include "ocudu/adt/format.h"
 #include "ocudu/f1u/du/f1u_bearer_factory.h"
 #include "ocudu/gtpu/gtpu_teid_pool.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/ocudulog/ocudulog.h"
 
 using namespace ocudu;
@@ -207,6 +208,23 @@ std::unique_ptr<du_ue_drb> ocudu::odu::create_drb(const drb_creation_info& drb_i
                          *drb->drb_f1u,
                          *drb->rlc_bearer,
                          drb_info.du_params.rlc.mac_ue_info_handler);
+
+  if (mec_cast_trace::on(mec_cast_trace::layer::bearer)) {
+    const rlc_config& rlc     = drb_info.rlc_cfg;
+    unsigned          sn_bits = 0;
+    if (rlc.mode == rlc_mode::am) {
+      sn_bits = to_number(rlc.am.tx.sn_field_length);
+    } else if (rlc.mode != rlc_mode::tm) {
+      sn_bits = to_number(rlc.um.tx.sn_field_length);
+    }
+    mec_cast_trace::du_bearer(ue_index,
+                              static_cast<uint8_t>(drb->drb_id),
+                              static_cast<uint8_t>(drb->lcid),
+                              static_cast<uint8_t>(rlc.mode),
+                              static_cast<uint8_t>(sn_bits),
+                              drb->uluptnl_info_list[0].gtp_teid.value(),
+                              drb->dluptnl_info_list[0].gtp_teid.value());
+  }
 
   return drb;
 }

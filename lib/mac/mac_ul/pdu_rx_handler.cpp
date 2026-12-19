@@ -5,6 +5,7 @@
 #include "pdu_rx_handler.h"
 #include "ocudu/adt/format.h"
 #include "ocudu/instrumentation/traces/up_traces.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/ocudulog/ocudulog.h"
 #include "ocudu/support/format/fmt_basic_parser.h"
 #include "ocudu/support/format/fmt_to_c_str.h"
@@ -175,6 +176,23 @@ bool pdu_rx_handler::handle_sdu(const decoded_mac_rx_pdu& ctx, const mac_ul_sch_
 
   // Log MAC UL SDU
   logger.debug("{}: Forwarding SDU of {} bytes", create_prefix(ctx, sdu), sdu.sdu_length());
+
+  if (mec_cast_trace::on(mec_cast_trace::layer::mac)) {
+    uint8_t snap[16];
+    size_t  snap_len = 0;
+    for (auto it = sdu.payload().begin(); it != sdu.payload().end() and snap_len != sizeof(snap); ++it) {
+      snap[snap_len++] = *it;
+    }
+    mec_cast_trace::mac_sdu_ul(ctx.cell_index_rx,
+                               ctx.ue_index,
+                               to_underlying(ctx.pdu_rx.rnti),
+                               ctx.slot_rx,
+                               static_cast<uint8_t>(ctx.pdu_rx.harq_id),
+                               static_cast<uint8_t>(lcid),
+                               sdu.sdu_length(),
+                               snap,
+                               snap_len);
+  }
 
   // Push PDU to upper layers
   ue->ul_bearers[lcid]->on_new_sdu(byte_buffer_slice{ctx.pdu_rx.pdu, sdu.payload()});

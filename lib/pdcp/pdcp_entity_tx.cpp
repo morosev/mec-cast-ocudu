@@ -5,6 +5,7 @@
 #include "pdcp_entity_tx.h"
 #include "ocudu/instrumentation/traces/tracy_profiler.h"
 #include "ocudu/instrumentation/traces/up_traces.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/rohc/rohc_compressor.h"
 #include "ocudu/rohc/rohc_factory.h"
 #include "ocudu/security/security_engine_factory.h"
@@ -40,6 +41,7 @@ pdcp_entity_tx::pdcp_entity_tx(uint32_t                        ue_index,
   metrics(metrics_agg_.get_metrics_period().count()),
   metrics_agg(metrics_agg_)
 {
+  trace_ue = ue_index;
   if (metrics_agg.get_metrics_period().count()) {
     metrics_timer = ue_ctrl_timer_factory.create_timer();
     metrics_timer.set(std::chrono::milliseconds(metrics_agg.get_metrics_period().count()), [this]() {
@@ -297,6 +299,14 @@ void pdcp_entity_tx::handle_sdu(byte_buffer buf)
       .time_of_arrival       = time_of_arrival,
       .tick_point_of_arrival = {} // set later only for finite discard timer
   };
+  if (mec_cast_trace::on(mec_cast_trace::layer::pdcp) and not is_srb()) {
+    uint8_t snap[mec_cast_trace::fingerprint_snap];
+    size_t  n = 0;
+    for (auto it = buf.begin(); it != buf.end() and n != sizeof(snap); ++it) {
+      snap[n++] = *it;
+    }
+    sdu_info.has_fp = mec_cast_trace::fingerprint(snap, n, sdu_info.fp);
+  }
 
   // Start discard timer, if required.
   if (cfg.discard_timer.has_value()) {
@@ -517,7 +527,29 @@ void pdcp_entity_tx::write_data_pdu_to_lower_layers(pdcp_tx_pdu_info&& pdu_info,
   auto sdu_latency_ns =
       std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - pdu_info.sdu_toa);
   metrics.add_pdu_latency_ns(sdu_latency_ns.count());
+  if (not is_retx and mec_cast_trace::on(mec_cast_trace::layer::pdcp)) {
+    trace_pdcp_dl(pdu_info.count, false);
+  }
   lower_dn.on_new_pdu(std::move(pdu_info.pdu), is_retx);
+}
+
+void pdcp_entity_tx::trace_pdcp_dl(uint32_t count, bool discarded)
+{
+  if (is_srb() or not tx_window.has_sn(count)) {
+    return;
+  }
+  const pdcp_tx_window_element& elem = tx_window[count];
+  mec_cast_trace::pdcp_dl(trace_ue,
+                          static_cast<uint8_t>(rb_id.get_drb_id()),
+                          pdcp_sn_size_to_uint(sn_size),
+                          discarded,
+                          count,
+                          elem.sdu_length,
+                          mec_cast_trace::steady_to_realtime_ns(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                                    elem.sdu_info.time_of_arrival.time_since_epoch())
+                                                                    .count()),
+                          elem.sdu_info.has_fp,
+                          elem.sdu_info.fp);
 }
 
 void pdcp_entity_tx::write_control_pdu_to_lower_layers(byte_buffer buf)
@@ -1418,6 +1450,9 @@ void pdcp_entity_tx::discard_callback()
                oldest_window_elem.sdu_info.count);
   tick_point_t oldest_timepoint = oldest_window_elem.sdu_info.tick_point_of_arrival.value();
   do {
+    if (mec_cast_trace::on(mec_cast_trace::layer::pdcp)) {
+      trace_pdcp_dl(st.tx_next_ack, true);
+    }
     discard_pdu(st.tx_next_ack); // this updates st.tx_next_ack to the oldest PDU still in the window.
     if (not tx_window.has_sn(st.tx_next_ack)) {
       logger.log_debug("Finished discard callback. There are no new PDUs. st={}", st);

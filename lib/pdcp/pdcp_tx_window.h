@@ -24,6 +24,9 @@ struct pdcp_tx_window_sdu_info {
   std::chrono::steady_clock::time_point time_of_arrival;
   /// Tick point of arrival at the PDCP entity (only set if discard timer is configured with for finite duration)
   std::optional<tick_point_t> tick_point_of_arrival;
+  /// The SDU's packet fingerprint, for mec-cast trace records.
+  bool     has_fp = false;
+  uint64_t fp     = 0;
 };
 
 struct pdcp_tx_window_element {

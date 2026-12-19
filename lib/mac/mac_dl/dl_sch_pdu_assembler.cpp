@@ -5,6 +5,7 @@
 #include "dl_sch_pdu_assembler.h"
 #include "cell_dl_harq_buffer_pool.h"
 #include "ocudu/mac/mac_pdu_format.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/ran/pdsch/pdsch_constants.h"
 #include "ocudu/scheduler/result/pdsch_info.h"
 #include "ocudu/support/error_handling.h"
@@ -380,7 +381,8 @@ void dl_sch_pdu_assembler::assemble_sdus(dl_sch_pdu&           ue_pdu,
     }
 
     // Fetch MAC Tx SDU from upper layers and write inplace, into the buffer provided by the SDU encoder.
-    size_t sdu_actual_len = bearer->on_new_tx_sdu(sdu_enc.sdu_buffer());
+    const span<uint8_t> sdu_buf        = sdu_enc.sdu_buffer();
+    size_t              sdu_actual_len = bearer->on_new_tx_sdu(sdu_buf);
     if (sdu_actual_len == 0) {
       // The RLC Tx window is full or the RLC buffer is empty.
       logger.debug("ue={} rnti={} lcid={}: Unable to encode MAC SDU in MAC opportunity of size={}.",
@@ -405,6 +407,9 @@ void dl_sch_pdu_assembler::assemble_sdus(dl_sch_pdu&           ue_pdu,
 
     // Log SDU.
     pdu_logger.add_sdu(lc_grant_info.lcid.to_lcid(), subh_and_sdu_size);
+    if (mec_cast_trace::on(mec_cast_trace::layer::mac)) {
+      mec_cast_trace::mac_sdu_dl(static_cast<uint8_t>(lcid), sdu_actual_len, sdu_buf.data(), sdu_actual_len);
+    }
 
     rem_bytes -= subh_and_sdu_size;
   }

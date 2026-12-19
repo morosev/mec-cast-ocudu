@@ -7,6 +7,7 @@
 #include "ocudu/instrumentation/traces/du_traces.h"
 #include "ocudu/mac/mac_cell_result.h"
 #include "ocudu/mac/mac_cell_timing_context.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/ran/band_helper.h"
 #include "ocudu/ran/pdsch/pdsch_constants.h"
 #include "ocudu/scheduler/result/sched_result.h"
@@ -207,6 +208,12 @@ async_task<void> mac_cell_processor::reconfigure(const mac_dl_cell_reconfig_requ
 void mac_cell_processor::handle_slot_indication(const mac_cell_timing_context& context) noexcept OCUDU_RTSAN_NONBLOCKING
 {
   sfn_time_mapper.handle_slot_indication(context);
+  if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+    mec_cast_trace::slot_clock(
+        cell_cfg.cell_index,
+        context.sl_tx,
+        std::chrono::duration_cast<std::chrono::nanoseconds>(context.time_point.time_since_epoch()).count());
+  }
   trace_point slot_ind_enqueue_tp = metric_clock::now();
   // Change execution context to slot indication executor.
   if (not slot_exec.execute([this, context, slot_ind_enqueue_tp]() {
@@ -529,6 +536,14 @@ void mac_cell_processor::assemble_dl_data_request(mac_dl_data_result&    data_re
     for (unsigned cw_idx = 0, e = grant.pdsch_cfg.codewords.size(); cw_idx != e; ++cw_idx) {
       const pdsch_codeword& cw = grant.pdsch_cfg.codewords[cw_idx];
       if (cw.new_data) {
+        std::optional<mec_cast_trace::dl_tb_scope> trace_tb;
+        if (mec_cast_trace::on(mec_cast_trace::layer::mac)) {
+          trace_tb.emplace(cell_index,
+                           grant.context.ue_index,
+                           to_underlying(grant.pdsch_cfg.rnti),
+                           sl_tx.without_hyper_sfn(),
+                           grant.pdsch_cfg.harq_id);
+        }
         data_res.ue_pdus.emplace_back(cw_idx,
                                       dlsch_assembler.assemble_newtx_pdu(grant.pdsch_cfg.rnti,
                                                                          grant.pdsch_cfg.harq_id,

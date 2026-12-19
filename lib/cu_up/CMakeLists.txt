@@ -18,7 +18,7 @@ set(SOURCES
 )
 
 add_library(ocudu_cu_up STATIC ${SOURCES})
-target_link_libraries(ocudu_cu_up
+target_link_libraries(ocudu_cu_up mec_cast_trace
         ocudu_e1ap_common
         ocudu_e1ap_cu_up
         ocudu_gtpu

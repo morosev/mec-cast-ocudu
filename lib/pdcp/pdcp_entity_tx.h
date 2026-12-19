@@ -369,6 +369,12 @@ private:
 
   pdcp_tx_metrics          metrics;
   pdcp_metrics_aggregator& metrics_agg;
+
+  /// The UE index, for mec-cast trace records.
+  uint32_t trace_ue = 0;
+
+  /// Emits a PDCP_DL trace record for the SDU of \p count, still in the TX window.
+  void trace_pdcp_dl(uint32_t count, bool discarded);
 };
 } // namespace ocudu
 

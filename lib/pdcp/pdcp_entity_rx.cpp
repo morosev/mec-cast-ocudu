@@ -4,6 +4,7 @@
 
 #include "pdcp_entity_rx.h"
 #include "ocudu/instrumentation/traces/up_traces.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/rohc/rohc_decompressor.h"
 #include "ocudu/rohc/rohc_factory.h"
 #include "ocudu/security/security_engine_factory.h"
@@ -37,6 +38,7 @@ pdcp_entity_rx::pdcp_entity_rx(uint32_t                        ue_index,
   metrics(metrics_agg_.get_metrics_period().count()),
   metrics_agg(metrics_agg_)
 {
+  trace_ue = ue_index;
   if (metrics_agg.get_metrics_period().count()) {
     metrics_timer = ue_ul_timer_factory.create_timer();
     metrics_timer.set(std::chrono::milliseconds(metrics_agg.get_metrics_period().count()), [this]() {
@@ -576,6 +578,26 @@ void pdcp_entity_rx::deliver_sdu(pdcp_rx_sdu_info& sdu_info)
     auto sdu_latency_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() -
                                                                                sdu_info.time_of_arrival);
     metrics.add_sdu_latency_ns(sdu_latency_ns.count());
+    if (mec_cast_trace::on(mec_cast_trace::layer::pdcp) and not is_srb()) {
+      uint8_t snap[mec_cast_trace::fingerprint_snap];
+      size_t  n = 0;
+      for (auto it = sdu_info.buf.begin(); it != sdu_info.buf.end() and n != sizeof(snap); ++it) {
+        snap[n++] = *it;
+      }
+      uint64_t   fp     = 0;
+      const bool has_fp = mec_cast_trace::fingerprint(snap, n, fp);
+      mec_cast_trace::pdcp_ul(
+          trace_ue,
+          static_cast<uint8_t>(rb_id.get_drb_id()),
+          pdcp_sn_size_to_uint(sn_size),
+          sdu_info.count,
+          sdu_info.buf.length(),
+          mec_cast_trace::steady_to_realtime_ns(
+              std::chrono::duration_cast<std::chrono::nanoseconds>(sdu_info.time_of_arrival.time_since_epoch())
+                  .count()),
+          has_fp,
+          fp);
+    }
     upper_dn.on_new_sdu(std::move(sdu_info.buf), sdu_info.integrity_verified);
   }
 }

@@ -3,6 +3,7 @@
 // Portions of this file may implement 3GPP specifications, which may be subject to additional licensing requirements.
 
 #include "cell_scheduler.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 
 using namespace ocudu;
 
@@ -164,6 +165,9 @@ void cell_scheduler::run_slot(slot_point_extended sl_tx_ext)
   // > Log the scheduler results.
   result_logger.on_scheduler_result(last_result(), slot_dur);
   cell_tracer->on_scheduler_result(sl_tx, last_result(), slot_dur);
+  if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+    mec_cast_trace::sched_result_grants(cell_cfg.cell_index, sl_tx, last_result());
+  }
 
   // > Push the scheduler results to the metrics handler.
   metrics.push_result(sl_tx_ext, last_result(), slot_dur);

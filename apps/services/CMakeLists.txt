@@ -10,6 +10,7 @@ add_subdirectory(app_execution_metrics)
 add_subdirectory(app_resource_usage)
 add_subdirectory(buffer_pool)
 add_subdirectory(cmdline)
+add_subdirectory(mec_cast_trace)
 add_subdirectory(metrics)
 add_subdirectory(remote_control)
 add_subdirectory(worker_manager)
@@ -19,6 +20,7 @@ target_link_libraries(ocudu_app_services INTERFACE
         ocudu_exec_metrics_app_service
         ocudu_buffer_pool_app_service
         ocudu_cmdline_app_service
+        ocudu_mec_cast_trace_app_service
         ocudu_metrics_app_service
         ocudu_remote_control_app_service
         ocudu_resource_usage_app_service

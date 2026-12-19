@@ -16,6 +16,7 @@
 #include "apps/services/application_tracer.h"
 #include "apps/services/buffer_pool/buffer_pool_manager.h"
 #include "apps/services/cmdline/cmdline_command_dispatcher.h"
+#include "apps/services/mec_cast_trace/mec_cast_trace_cli11_schema.h"
 #include "apps/services/metrics/metrics_manager.h"
 #include "apps/services/metrics/metrics_notifier_proxy.h"
 #include "apps/services/remote_control/remote_server.h"
@@ -229,6 +230,8 @@ int main(int argc, char** argv)
   // Configure CLI11 with the CU application configuration schema.
   cu_appconfig cu_cfg;
   configure_cli11_with_cu_appconfig_schema(app, cu_cfg);
+  mec_cast_trace::config mec_cast_trace_cfg;
+  configure_cli11_with_mec_cast_trace_schema(app, mec_cast_trace_cfg);
 
   auto o_cu_cp_app_unit = create_o_cu_cp_application_unit("cu");
   o_cu_cp_app_unit->on_parsing_configuration_registration(app);
@@ -363,6 +366,11 @@ int main(int argc, char** argv)
   o_cu_up_dlt_pcaps cu_up_dlt_pcaps = create_o_cu_up_dlt_pcaps(
       o_cu_up_app_unit->get_o_cu_up_unit_config(), workers.get_cu_up_pcap_executors(), cleanup_signal_dispatcher);
   auto on_pcap_close_init = make_scope_exit([&cu_logger]() { cu_logger.info("Closing PCAP files..."); });
+
+  // mec-cast trace exporter, if enabled. Closed before the PCAPs, at exit.
+  mec_cast_trace::init(
+      mec_cast_trace::source::cu_up, mec_cast_trace_cfg, fmt::format("ocudu {} {}", get_version(), get_build_hash()));
+  auto on_mec_cast_trace_close = make_scope_exit([]() { mec_cast_trace::close(); });
 
   // Create Xn-C GWs. (TODO cleanup port and PPID args with factory)
   cu_cp_unit_config cp_unit_cfg = o_cu_cp_app_unit->get_o_cu_cp_unit_config().cucp_cfg;

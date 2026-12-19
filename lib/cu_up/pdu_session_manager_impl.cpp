@@ -7,6 +7,7 @@
 #include "ocudu/e1ap/cu_up/e1ap_config_converters.h"
 #include "ocudu/f1u/cu_up/f1u_bearer_factory.h"
 #include "ocudu/gtpu/gtpu_tunnel_psup_factory.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/pdcp/pdcp_factory.h"
 #include "ocudu/rohc/rohc_support.h"
 #include "ocudu/sdap/sdap_factory.h"
@@ -394,6 +395,15 @@ drb_setup_result pdu_session_manager_impl::handle_drb_to_setup_item(pdu_session&
                                           ue_ctrl_exec);
 
   new_drb->f1u_ul_teid = f1u_ul_teid;
+  if (mec_cast_trace::on(mec_cast_trace::layer::bearer)) {
+    mec_cast_trace::cu_bearer(static_cast<uint16_t>(ue_index),
+                              static_cast<uint8_t>(new_session.pdu_session_id),
+                              static_cast<uint8_t>(drb_to_setup.drb_id),
+                              new_session.local_teid.value(),
+                              new_session.ul_tunnel_info.gtp_teid.value(),
+                              f1u_ul_teid.value(),
+                              0);
+  }
 
   drb_result.gtp_tunnel = f1u_ul_tunnel_addr;
 
@@ -544,6 +554,15 @@ pdu_session_manager_impl::modify_pdu_session(const e1ap_pdu_session_res_to_modif
       f1u_gw.attach_dl_teid(up_transport_layer_info(transport_layer_address::create_from_string(bind_addr.value()),
                                                     drb_iter->second->f1u_ul_teid),
                             drb_to_mod.dl_up_params[0].up_tnl_info);
+      if (mec_cast_trace::on(mec_cast_trace::layer::bearer)) {
+        mec_cast_trace::cu_bearer(static_cast<uint16_t>(ue_index),
+                                  static_cast<uint8_t>(pdu_session->pdu_session_id),
+                                  static_cast<uint8_t>(drb_to_mod.drb_id),
+                                  pdu_session->local_teid.value(),
+                                  pdu_session->ul_tunnel_info.gtp_teid.value(),
+                                  drb_iter->second->f1u_ul_teid.value(),
+                                  drb_to_mod.dl_up_params[0].up_tnl_info.gtp_teid.value());
+      }
 
       drb_iter->second->pdcp_to_f1u_adapter.connect_f1u(drb_iter->second->f1u->get_tx_sdu_handler());
     }

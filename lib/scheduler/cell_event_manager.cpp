@@ -16,6 +16,7 @@
 #include "ue_context/ue_cell_repository.h"
 #include "ocudu/adt/mpmc_queue.h"
 #include "ocudu/adt/unique_function.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/support/math/math_utils.h"
 #include "ocudu/support/memory_pool/bounded_object_pool.h"
 
@@ -480,6 +481,16 @@ void cell_event_manager::handle_ue_crc(slot_point sl_rx, const ul_crc_pdu_indica
   // \ref pusch_transmitted is true if the gnb detected that the PUSCH was transmitted, false if it was DTX.
   auto [tbs, pusch_transmitted] = crc_process_res.value();
   if (not pusch_transmitted) {
+    if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+      mec_cast_trace::crc(cell_cfg.cell_index,
+                          crc.ue_index,
+                          to_underlying(crc.rnti),
+                          sl_rx,
+                          crc.harq_id,
+                          mec_cast_trace::crc_outcome::dtx,
+                          crc.ul_sinr_dB.has_value(),
+                          crc.ul_sinr_dB.value_or(0.0F));
+    }
     ev_logger.enqueue(scheduler_event_logger::crc_event{crc.ue_index,
                                                         crc.rnti,
                                                         cell_cfg.cell_index,
@@ -497,6 +508,16 @@ void cell_event_manager::handle_ue_crc(slot_point sl_rx, const ul_crc_pdu_indica
   }
 
   // Log event.
+  if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+    mec_cast_trace::crc(cell_cfg.cell_index,
+                        crc.ue_index,
+                        to_underlying(crc.rnti),
+                        sl_rx,
+                        crc.harq_id,
+                        crc.tb_crc_success ? mec_cast_trace::crc_outcome::ok : mec_cast_trace::crc_outcome::ko,
+                        crc.ul_sinr_dB.has_value(),
+                        crc.ul_sinr_dB.value_or(0.0F));
+  }
   ev_logger.enqueue(scheduler_event_logger::crc_event{crc.ue_index,
                                                       crc.rnti,
                                                       cell_cfg.cell_index,
@@ -596,6 +617,16 @@ void cell_event_manager::handle_ul_bsr_indication(const ul_bsr_indication_messag
   }
   dispatcher->push("BSR", [this, bsr_ptr = std::move(bsr_ptr)]() {
     if (ue_ev_handler.handle_ul_bsr_indication(*bsr_ptr)) {
+      if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+        for (const ul_bsr_lcg_report& lcg : bsr_ptr->reported_lcgs) {
+          mec_cast_trace::bsr(bsr_ptr->cell_index,
+                              bsr_ptr->ue_index,
+                              to_underlying(bsr_ptr->crnti),
+                              static_cast<uint8_t>(bsr_ptr->type),
+                              static_cast<uint8_t>(lcg.lcg_id),
+                              lcg.nof_bytes);
+        }
+      }
       ev_logger.enqueue(*bsr_ptr);
       metrics.handle_ul_bsr_indication(*bsr_ptr);
     }
@@ -610,6 +641,15 @@ void cell_event_manager::handle_ul_phr_indication(const ul_phr_indication_messag
   }
   dispatcher->push("PHR", [this, phr_ptr = std::move(phr_ptr)]() {
     if (ue_ev_handler.handle_ul_phr_indication(*phr_ptr)) {
+      if (mec_cast_trace::on(mec_cast_trace::layer::sched) and not phr_ptr->phr.get_phr().empty()) {
+        const cell_ph_report& ph = phr_ptr->phr.get_phr().back();
+        mec_cast_trace::phr(phr_ptr->cell_index,
+                            phr_ptr->ue_index,
+                            to_underlying(phr_ptr->rnti),
+                            phr_ptr->slot_rx,
+                            static_cast<int8_t>(ph.ph.start()),
+                            ph.p_cmax.has_value() ? static_cast<int8_t>(ph.p_cmax->start()) : int8_t{-128});
+      }
       ev_logger.enqueue(*phr_ptr);
       metrics.handle_ul_phr_indication(*phr_ptr);
     }
@@ -777,6 +817,9 @@ void cell_event_manager::handle_uci_pdu(slot_point uci_sl, const uci_indication:
     sr_event event{ue_cc->ue_index, ue_cc->rnti()};
     ev_tracer.on_event(event);
     ev_logger.enqueue(event);
+    if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+      mec_cast_trace::sr(cell_cfg.cell_index, ue_cc->ue_index, to_underlying(ue_cc->rnti()), uci_sl);
+    }
 
     // Report SR to metrics.
     metrics.handle_sr_indication(ue_cc->ue_index, uci_sl);
@@ -848,6 +891,14 @@ void cell_event_manager::handle_harq_ind(ue_cell&                             ue
     harq_ack_event event{ue_cc.ue_index, ue_cc.rnti(), ue_cc.cell_index, uci_sl, h_dl->id(), status, tbs};
     ev_tracer.on_event(event);
     ev_logger.enqueue(event);
+    if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+      mec_cast_trace::harq_ack(ue_cc.cell_index,
+                               ue_cc.ue_index,
+                               to_underlying(ue_cc.rnti()),
+                               uci_sl,
+                               h_dl->id(),
+                               static_cast<uint8_t>(status));
+    }
 
     // NOTE: this is for the first attachment only. In this case, the first ACK is the one that acks the ConRes or the
     // ConRes + MSG4; there is only 1 HARQ process waiting for ACKs, which acks the ConRes.
@@ -899,6 +950,9 @@ void cell_event_manager::handle_uci_indication_timeout(slot_point uci_slot, rnti
     sr_event event{ue_cc->ue_index, ue_cc->rnti()};
     ev_tracer.on_event(event);
     ev_logger.enqueue(event);
+    if (mec_cast_trace::on(mec_cast_trace::layer::sched)) {
+      mec_cast_trace::sr(cell_cfg.cell_index, ue_cc->ue_index, to_underlying(ue_cc->rnti()), uci_slot);
+    }
 
     // Report SR to metrics.
     metrics.handle_sr_indication(ue_cc->ue_index, uci_slot);

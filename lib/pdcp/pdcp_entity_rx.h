@@ -276,6 +276,9 @@ private:
   pdcp_metrics_aggregator& metrics_agg;
   unique_timer             metrics_timer;
 
+  /// The UE index, for mec-cast trace records.
+  uint32_t trace_ue = 0;
+
   void log_state(ocudulog::basic_levels level) { logger.log(level, "RX entity state. {}", st); }
 };
 
