@@ -22,7 +22,7 @@ add_library(ocudu_uplink_processor
         uplink_processor_impl.cpp
         uplink_processor_pool_impl.cpp
         uplink_request_processor_impl.cpp)
-target_link_libraries(ocudu_uplink_processor ocudu_channel_processors)
+target_link_libraries(ocudu_uplink_processor ocudu_channel_processors mec_cast_trace)
 
 add_library(ocudu_upper_phy
         upper_phy_error_handler_impl.cpp

@@ -28,7 +28,7 @@ class slot_point_extended;
 namespace mec_cast_trace {
 
 /// Layers that can be switched on and off. Values are bits of config::layers.
-enum class layer : uint8_t { sched = 1U << 0, mac = 1U << 1, pdcp = 1U << 2, bearer = 1U << 3 };
+enum class layer : uint8_t { sched = 1U << 0, mac = 1U << 1, pdcp = 1U << 2, bearer = 1U << 3, phy = 1U << 4 };
 
 /// The process that sends: the datagram header's source.
 enum class source : uint8_t { du = 1, cu_up = 2 };
@@ -46,6 +46,7 @@ struct config {
   bool     mac          = true;
   bool     pdcp         = true;
   bool     bearer       = true;
+  bool     phy          = true;
 };
 
 namespace detail {
@@ -120,6 +121,26 @@ struct dl_tb_scope {
   ~dl_tb_scope();
 };
 void mac_sdu_dl(uint8_t lcid, uint32_t len, const uint8_t* snap, size_t snap_len);
+
+// --- DU, layer phy --------------------------------------------------------------------------------------------
+/// PUSCH_PHY: the upper PHY's data result for one PUSCH. \p ldpc_iters_mean is the mean LDPC iterations per decoded
+/// codeblock; \p t_start_ns when the PUSCH's processing was set up. A \p has_ argument that is false leaves its
+/// value's flag off. The PHY knows no UE index or DU cell index: the record has neither.
+void pusch_phy(const slot_point& sl,
+               uint16_t          rnti,
+               uint8_t           harq_id,
+               bool              crc_ok,
+               unsigned          nof_cb,
+               unsigned          nof_cb_decoded,
+               float             ldpc_iters_mean,
+               unsigned          ldpc_iters_max,
+               bool              has_sinr,
+               float             sinr_db,
+               bool              has_evm,
+               float             evm,
+               bool              has_ta,
+               int64_t           ta_ns,
+               int64_t           t_start_ns);
 
 // --- DU, layer bearer -----------------------------------------------------------------------------------------
 

@@ -26,4 +26,5 @@ void ocudu::configure_cli11_with_mec_cast_trace_schema(CLI::App& app, mec_cast_t
   add_option(*sub, "--mac", config.mac, "RLC PDUs in transport blocks (DU)")->capture_default_str();
   add_option(*sub, "--pdcp", config.pdcp, "PDCP SDUs with their fingerprints (CU-UP)")->capture_default_str();
   add_option(*sub, "--bearer", config.bearer, "DRB and tunnel setup (DU and CU-UP)")->capture_default_str();
+  add_option(*sub, "--phy", config.phy, "The upper PHY's PUSCH results (DU)")->capture_default_str();
 }

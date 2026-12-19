@@ -195,11 +195,13 @@ TEST(mec_cast_trace, records_reach_the_socket_in_the_v1_layout)
 
   mec_cast_trace::pdcp_ul(7, 1, 18, 42, 1400, 123, true, 0xb915ecd5972e3f53ULL);
   mec_cast_trace::crc(0, 7, 0x4601, slot_point{0, 517, 7}, 3, mec_cast_trace::crc_outcome::ok, true, -0.37F);
+  mec_cast_trace::pusch_phy(
+      slot_point{0, 517, 9}, 0x4601, 2, true, 3, 3, 2.33F, 4, true, -0.37F, true, 0.412F, true, -130, 1234);
   mec_cast_trace::close();
   EXPECT_FALSE(mec_cast_trace::on(mec_cast_trace::layer::pdcp));
 
   // Read every datagram, and find the two records among the STREAM and DROPS ones.
-  bool    seen_pdcp = false, seen_crc = false;
+  bool    seen_pdcp = false, seen_crc = false, seen_phy = false;
   uint8_t buf[65536];
   for (;;) {
     ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
@@ -239,6 +241,27 @@ TEST(mec_cast_trace, records_reach_the_socket_in_the_v1_layout)
         EXPECT_EQ(buf[at + 18], 7);
         EXPECT_EQ(sinr, -37);
       }
+      if (type == 17) {
+        seen_phy = true;
+        EXPECT_EQ(rlen, 48);
+        uint16_t iters, evm;
+        int16_t  sinr;
+        int32_t  ta;
+        int64_t  start;
+        std::memcpy(&iters, buf + at + 28, 2);
+        std::memcpy(&sinr, buf + at + 32, 2);
+        std::memcpy(&evm, buf + at + 34, 2);
+        std::memcpy(&ta, buf + at + 36, 4);
+        std::memcpy(&start, buf + at + 40, 8);
+        EXPECT_EQ(buf[at + 7], 0x34); // SINR | EVM | TA
+        EXPECT_EQ(buf[at + 23], 1);   // crc_ok
+        EXPECT_EQ(iters, 233);
+        EXPECT_EQ(buf[at + 30], 4);
+        EXPECT_EQ(sinr, -37);
+        EXPECT_EQ(evm, 412);
+        EXPECT_EQ(ta, -130);
+        EXPECT_EQ(start, 1234);
+      }
       at += rlen;
     }
     EXPECT_EQ(at, static_cast<size_t>(n));
@@ -246,4 +269,5 @@ TEST(mec_cast_trace, records_reach_the_socket_in_the_v1_layout)
   ::close(fd);
   EXPECT_TRUE(seen_pdcp);
   EXPECT_TRUE(seen_crc);
+  EXPECT_TRUE(seen_phy);
 }

@@ -9,6 +9,7 @@
 #include "uplink_processor_fsm.h"
 #include "uplink_slot_processor_alt_impl.h"
 #include "ocudu/instrumentation/traces/du_traces.h"
+#include "ocudu/mec_cast_trace/mec_cast_trace.h"
 #include "ocudu/phy/upper/channel_processors/prach/prach_detector.h"
 #include "ocudu/phy/upper/channel_processors/pusch/pusch_processor_result_notifier.h"
 #include "ocudu/phy/upper/phy_tap/phy_tap.h"
@@ -19,6 +20,7 @@
 #include "ocudu/phy/upper/upper_phy_rx_results_notifier.h"
 #include "ocudu/support/executors/task_executor.h"
 #include "ocudu/support/synchronization/stop_event.h"
+#include <cmath>
 #include <utility>
 
 namespace ocudu {
@@ -60,6 +62,8 @@ public:
     payload  = payload_;
     n_rapid  = n_rapid_;
     callback = std::move(callback_);
+    // mec-cast trace: when the PUSCH's processing starts, for its decode time.
+    trace_start_ns = mec_cast_trace::on(mec_cast_trace::layer::phy) ? mec_cast_trace::now_ns() : 0;
     return *this;
   }
 
@@ -108,6 +112,28 @@ private:
     result.decoder_result = sch.data;
     result.payload        = (sch.data.tb_crc_ok) ? payload : span<const uint8_t>();
     result.n_rapid        = n_rapid;
+    if (mec_cast_trace::on(mec_cast_trace::layer::phy)) {
+      const auto&                        ldpc = sch.data.ldpc_decoder_stats;
+      const bool                         any  = ldpc.get_nof_observations() != 0;
+      const std::optional<float>         sinr = sch.csi.get_sinr_dB();
+      const std::optional<float>         evm  = sch.csi.get_total_evm();
+      const std::optional<phy_time_unit> ta   = sch.csi.get_time_alignment();
+      mec_cast_trace::pusch_phy(slot,
+                                static_cast<uint16_t>(rnti),
+                                static_cast<uint8_t>(harq_id),
+                                sch.data.tb_crc_ok,
+                                sch.data.nof_codeblocks_total,
+                                static_cast<unsigned>(ldpc.get_nof_observations()),
+                                any ? ldpc.get_mean() : 0.0F,
+                                any ? ldpc.get_max() : 0U,
+                                sinr.has_value(),
+                                sinr.value_or(0.0F),
+                                evm.has_value(),
+                                evm.value_or(0.0F),
+                                ta.has_value(),
+                                ta.has_value() ? static_cast<int64_t>(std::lround(ta->to_seconds<double>() * 1e9)) : 0,
+                                trace_start_ns);
+    }
     notifier_->on_new_pusch_results_data(result);
 
     l1_ul_tracer << instant_trace_event("on_sch", instant_trace_event::cpu_scope::thread);
@@ -124,6 +150,7 @@ private:
   span<const uint8_t>            payload;
   std::optional<unsigned>        n_rapid;
   callback_func                  callback;
+  int64_t                        trace_start_ns = 0;
 };
 
 } // namespace detail

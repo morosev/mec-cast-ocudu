@@ -55,12 +55,15 @@ enum rec_type : uint16_t {
   T_PDCP_DL     = 14,
   T_CU_BEARER   = 15,
   T_DROPS       = 16,
+  T_PUSCH_PHY   = 17,
 };
 
 constexpr uint8_t F_RBG  = 0x01;
 constexpr uint8_t F_OLLA = 0x02;
 constexpr uint8_t F_SINR = 0x04;
 constexpr uint8_t F_FP   = 0x08;
+constexpr uint8_t F_EVM  = 0x10;
+constexpr uint8_t F_TA   = 0x20;
 
 #pragma pack(push, 4)
 struct hdr_t {
@@ -169,6 +172,18 @@ struct drops_rec {
   uint16_t ring, pad;
   uint32_t dropped, pushed;
 };
+struct pusch_phy_rec {
+  hdr_t    h;
+  slot_t   s;
+  uint16_t rnti;
+  uint8_t  harq_id, crc_ok;
+  uint16_t nof_cb, nof_cb_decoded, ldpc_iters_x100;
+  uint8_t  ldpc_iters_max, pad;
+  int16_t  sinr_cdb;
+  uint16_t evm_x1000;
+  int32_t  ta_ns;
+  int64_t  t_start_ns;
+};
 struct datagram_hdr {
   char     magic[4];
   uint8_t  version, source;
@@ -194,6 +209,8 @@ static_assert(sizeof(du_bearer_rec) == 32);
 static_assert(sizeof(pdcp_rec) == 48);
 static_assert(sizeof(cu_bearer_rec) == 36);
 static_assert(sizeof(drops_rec) == 28);
+static_assert(sizeof(pusch_phy_rec) == 48);
+static_assert(offsetof(pusch_phy_rec, t_start_ns) == 40);
 static_assert(sizeof(datagram_hdr) == 24);
 static_assert(offsetof(pdcp_rec, t_rx_ns) == 32 and offsetof(pdcp_rec, fp) == 40);
 
@@ -202,7 +219,7 @@ struct slot64 {
   alignas(8) uint8_t b[64];
 };
 
-enum channel : unsigned { CH_SCHED = 0, CH_MAC = 1, CH_PDCP = 2, CH_BEARER = 3, NOF_CHANNELS = 4 };
+enum channel : unsigned { CH_SCHED = 0, CH_MAC = 1, CH_PDCP = 2, CH_BEARER = 3, CH_PHY = 4, NOF_CHANNELS = 5 };
 
 using queue_t = concurrent_queue<slot64, concurrent_queue_policy::lockfree_mpmc>;
 
@@ -533,6 +550,7 @@ void mec_cast_trace::init(source src, const config& cfg, const std::string& buil
   l |= cfg.mac ? static_cast<uint8_t>(layer::mac) : 0;
   l |= cfg.pdcp ? static_cast<uint8_t>(layer::pdcp) : 0;
   l |= cfg.bearer ? static_cast<uint8_t>(layer::bearer) : 0;
+  l |= cfg.phy ? static_cast<uint8_t>(layer::phy) : 0;
   detail::active_layers.store(l, std::memory_order_release);
   ::fprintf(
       stdout, "mec_cast_trace: sending trace records to %s:%u (stream layers 0x%x)\n", cfg.addr.c_str(), cfg.port, l);
@@ -916,4 +934,37 @@ bool mec_cast_trace::fingerprint(const uint8_t* ip, size_t len, uint64_t& fp)
   }
   fp = h;
   return true;
+}
+
+void mec_cast_trace::pusch_phy(const slot_point& sl,
+                               uint16_t          rnti,
+                               uint8_t           harq_id,
+                               bool              crc_ok,
+                               unsigned          nof_cb,
+                               unsigned          nof_cb_decoded,
+                               float             ldpc_iters_mean,
+                               unsigned          ldpc_iters_max,
+                               bool              has_sinr,
+                               float             sinr_db,
+                               bool              has_evm,
+                               float             evm,
+                               bool              has_ta,
+                               int64_t           ta_ns,
+                               int64_t           t_start_ns)
+{
+  const uint8_t flags = (has_sinr ? F_SINR : 0) | (has_evm ? F_EVM : 0) | (has_ta ? F_TA : 0);
+  auto          r     = make<pusch_phy_rec>(no_ue, no_cell, flags);
+  r.s                 = slot_of(sl);
+  r.rnti              = rnti;
+  r.harq_id           = harq_id;
+  r.crc_ok            = crc_ok ? 1 : 0;
+  r.nof_cb            = static_cast<uint16_t>(std::min(nof_cb, 0xffffU));
+  r.nof_cb_decoded    = static_cast<uint16_t>(std::min(nof_cb_decoded, 0xffffU));
+  r.ldpc_iters_x100   = static_cast<uint16_t>(std::max(0.0F, std::min(65535.0F, std::round(ldpc_iters_mean * 100.0F))));
+  r.ldpc_iters_max    = static_cast<uint8_t>(std::min(ldpc_iters_max, 0xffU));
+  r.sinr_cdb          = has_sinr ? cdb(sinr_db) : 0;
+  r.evm_x1000  = has_evm ? static_cast<uint16_t>(std::max(0.0F, std::min(65535.0F, std::round(evm * 1000.0F)))) : 0;
+  r.ta_ns      = has_ta ? static_cast<int32_t>(std::max<int64_t>(INT32_MIN, std::min<int64_t>(INT32_MAX, ta_ns))) : 0;
+  r.t_start_ns = t_start_ns;
+  push(CH_PHY, r, T_PUSCH_PHY);
 }
