@@ -10,6 +10,8 @@
 #include "ocudu/scheduler/result/pdsch_info.h"
 #include "ocudu/support/error_handling.h"
 #include "ocudu/support/format/fmt_to_c_str.h"
+#include <algorithm>
+#include <array>
 
 using namespace ocudu;
 
@@ -393,6 +395,15 @@ void dl_sch_pdu_assembler::assemble_sdus(dl_sch_pdu&           ue_pdu,
       break;
     }
 
+    // mec-cast trace: the SDU's first bytes, taken before encode_sdu, which moves the SDU one byte left when it
+    // turns out short enough for the 1-byte length field.
+    const bool              trace_mac = mec_cast_trace::on(mec_cast_trace::layer::mac);
+    std::array<uint8_t, 16> trace_snap;
+    const size_t            trace_snap_len = trace_mac ? std::min(sdu_actual_len, trace_snap.size()) : 0;
+    if (trace_mac) {
+      std::copy_n(sdu_buf.data(), trace_snap_len, trace_snap.data());
+    }
+
     // Encode MAC subheader + SDU.
     size_t subh_and_sdu_size = sdu_enc.encode_sdu(sdu_actual_len);
     if (subh_and_sdu_size == 0) {
@@ -407,8 +418,8 @@ void dl_sch_pdu_assembler::assemble_sdus(dl_sch_pdu&           ue_pdu,
 
     // Log SDU.
     pdu_logger.add_sdu(lc_grant_info.lcid.to_lcid(), subh_and_sdu_size);
-    if (mec_cast_trace::on(mec_cast_trace::layer::mac)) {
-      mec_cast_trace::mac_sdu_dl(static_cast<uint8_t>(lcid), sdu_actual_len, sdu_buf.data(), sdu_actual_len);
+    if (trace_mac) {
+      mec_cast_trace::mac_sdu_dl(static_cast<uint8_t>(lcid), sdu_actual_len, trace_snap.data(), trace_snap_len);
     }
 
     rem_bytes -= subh_and_sdu_size;
